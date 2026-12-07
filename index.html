@@ -183,6 +183,25 @@
   <div id="scan-report" hidden></div>
 </section>
 
+<!-- ============ 补漏练习 ============ -->
+<section id="view-drill" hidden>
+  <div id="drill-intro"></div>
+  <div id="drill-run" hidden>
+    <div class="step" id="drill-step"></div>
+    <div class="qcard">
+      <div class="qhead">
+        <span class="tag" id="drill-topic"></span>
+        <span class="tag" id="drill-grade"></span>
+        <span class="tag" id="drill-diff"></span>
+      </div>
+      <div class="prompt" id="drill-prompt"></div>
+      <div id="drill-body"></div>
+    </div>
+    <div id="drill-fb" class="fb" hidden></div>
+  </div>
+  <div id="drill-report" hidden></div>
+</section>
+
 <footer>
   知识点与题目数据：<a href="https://github.com/xiaoyang111222/cn-math-taxonomy" target="_blank" rel="noreferrer">cn-math-taxonomy</a>
   · CC BY-NC 4.0 · 个人学习使用
@@ -234,7 +253,7 @@ function gradeLabel(g){
 function subjName(t){ return SUBJ[t.s]||t.s||""; }
 
 /* ---------- 视图切换 ---------- */
-var views = {map:$("view-map"), dx:$("view-dx"), scan:$("view-scan")};
+var views = {map:$("view-map"), dx:$("view-dx"), scan:$("view-scan"), drill:$("view-drill")};
 function showView(v){
   for (var key in views) views[key].hidden = (key!==v);
   var tabs=document.querySelectorAll(".tab");
@@ -775,11 +794,22 @@ function finishScan(){
   if(wrong.length){
     var box=document.createElement("div");
     box.style.marginTop="14px";
-    box.innerHTML='<div class="k">逐块追根（点一个，做它的诊断）</div><div class="chips">'+
-      wrong.map(function(r,i){ return '<span class="chip" data-w="'+i+'">'+esc(r.short)+'</span>'; }).join("")+'</div>';
+    box.innerHTML=
+      '<div class="k">① 现在就把这块补上（4 道题）</div>'+
+      '<div class="chips">'+uniqShort(wrong.map(function(r){return r.t.mod;})).map(function(m){
+        var label=moduleLabel({mod:m});
+        return '<span class="chip drill-chip" data-mod="'+esc(m)+'">练·'+esc(label)+'</span>';
+      }).join("")+'</div>'+
+      '<div class="k" style="margin-top:16px">② 或者一路往下追，看根子在哪儿</div>'+
+      '<div class="chips">'+
+        wrong.map(function(r,i){ return '<span class="chip" data-w="'+i+'">'+esc(r.short)+'</span>'; }).join("")+
+      '</div>';
     rep.querySelector(".report").appendChild(box);
     box.querySelectorAll("[data-w]").forEach(function(el){
       el.onclick=function(){ beginDx(wrong[+el.dataset.w].t.i); };
+    });
+    box.querySelectorAll(".drill-chip").forEach(function(el){
+      el.onclick=function(){ startDrill(el.dataset.mod); };
     });
   }
 }
@@ -791,6 +821,114 @@ lvEl.addEventListener("click",function(e){
   SCAN_LEVEL=c.dataset.lv;
   [].forEach.call(lvEl.children,function(x){ x.classList.toggle("on", x===c); });
 });
+
+/* ---------- 补漏练习 ---------- */
+var drill=null;
+
+function shuffle(a){
+  for(var i=a.length-1;i>0;i--){
+    var j=Math.floor(Math.random()*(i+1));
+    var t=a[i]; a[i]=a[j]; a[j]=t;
+  }
+  return a;
+}
+function startDrill(mod){
+  var ts=topicsIn(mod).filter(function(t){ return byTopic[t.i] && byTopic[t.i].length; });
+  if(!ts.length) return;
+  shuffle(ts);
+  var items=[];
+  for(var i=0;i<ts.length && items.length<4;i++){
+    var t=ts[i];
+    var pool=(byTopic[t.i]||[]).filter(function(q){ return q.k!=="self"; });
+    if(!pool.length) continue;
+    var w={basic:0,standard:1,advanced:2,challenge:3};
+    pool.sort(function(a,b){ return (w[a.d]||9)-(w[b.d]||9); });
+    items.push({t:t, q:pool[0]});
+  }
+  drill={mod:mod, short:moduleLabel({mod:mod, n:mod}), items:items, idx:0, ok:0, res:[]};
+  $("drill-intro").hidden=false; $("drill-run").hidden=true; $("drill-report").hidden=true;
+  showView("drill");
+  renderDrillIntro();
+}
+function renderDrillIntro(){
+  var names=drill.items.map(function(it){ return esc(it.t.n); }).join("、");
+  var masters=[];
+  drill.items.forEach(function(it){
+    (it.t.m||[]).slice(0,1).forEach(function(m){ masters.push(m); });
+  });
+  $("drill-intro").innerHTML='<div class="report">'+
+    '<h2>补漏 · '+esc(drill.short)+'</h2>'+
+    '<p class="lead">这一块要练的是：'+names+'。</p>'+
+    (masters.length?('<div class="k">学到什么程度算会</div><ul class="mastery">'+
+      masters.map(function(m){ return '<li>'+esc(m)+'</li>'; }).join("")+'</ul>'):'')+
+    '<p class="lead" style="margin-top:14px">一共 '+drill.items.length+' 道题，从最基础的开始，做错会给解析。</p>'+
+    '<div style="margin-top:16px"><button class="btn" id="drill-start">开始练习</button></div></div>';
+  $("drill-start").onclick=function(){
+    $("drill-intro").hidden=true; $("drill-run").hidden=false; renderDrillQ();
+  };
+}
+function renderDrillQ(){
+  var it=drill.items[drill.idx];
+  $("drill-step").textContent="第 "+(drill.idx+1)+" / "+drill.items.length+" 题";
+  $("drill-topic").textContent=it.t.n;
+  $("drill-grade").textContent=gradeLabel(it.t.g);
+  $("drill-diff").textContent=({basic:"基础",standard:"标准",advanced:"进阶",challenge:"挑战"})[it.q.d]||it.q.d;
+  $("drill-prompt").textContent=it.q.p;
+  $("drill-fb").hidden=true;
+  var body=$("drill-body"); body.innerHTML="";
+  if(it.q.k==="choice"){
+    var h="";
+    for(var i=0;i<it.q.c.length;i++){
+      h+='<button class="opt" data-k="'+esc(it.q.c[i].key)+'">'+esc(it.q.c[i].key)+'． '+esc(it.q.c[i].text)+'</button>';
+    }
+    body.innerHTML=h;
+    body.querySelectorAll(".opt").forEach(function(b){
+      b.onclick=function(){ drillJudge(b.dataset.k); };
+    });
+  } else {
+    body.innerHTML='<div class="answer-row"><input id="drillinput" type="text" '+
+      'placeholder="直接填答案，分数写 3/4" autocomplete="off"></div>'+
+      '<div style="margin-top:12px"><button class="btn" id="drillsubmit">提交</button></div>';
+    var inp=$("drillinput"); inp.focus();
+    inp.onkeydown=function(e){ if(e.key==="Enter") drillJudge(inp.value); };
+    $("drillsubmit").onclick=function(){ drillJudge(inp.value); };
+  }
+}
+function drillJudge(val){
+  if($("drill-fb").hidden===false) return;
+  var it=drill.items[drill.idx];
+  var ok=checkAnswer(it.q,val);
+  if(ok) drill.ok++;
+  drill.res.push({ok:ok});
+  var body=$("drill-body");
+  body.querySelectorAll(".opt").forEach(function(b){ b.disabled=true; });
+  var fb=$("drill-fb"); fb.hidden=false;
+  fb.className="fb "+(ok?"ok":"no");
+  fb.innerHTML='<div class="tl">'+(ok?"对了":"错了")+'</div>'+
+    (ok?'':'<div class="ex">正确答案：'+esc(it.q.a)+'</div>')+
+    '<div class="ex">'+esc(it.q.e||"")+'</div>'+
+    '<div style="margin-top:12px"><button class="btn" id="drill-next">'+
+    (drill.idx+1<drill.items.length?"下一题":"看结果")+'</button></div>';
+  $("drill-next").onclick=function(){
+    drill.idx++;
+    if(drill.idx<drill.items.length) renderDrillQ();
+    else finishDrill();
+  };
+}
+function finishDrill(){
+  $("drill-run").hidden=true;
+  var rep=$("drill-report"); rep.hidden=false;
+  var total=drill.items.length, ok=drill.ok;
+  var msg = (ok===total) ? "全对。这块可以先放一放，去练下一块。"
+    : (ok>=Math.ceil(total*0.6) ? "会了大半。把错的那两道明天独立再做一遍。"
+    : "错得比较多，这一块是真没学会。先回去看课本例题，别急着做题。");
+  rep.innerHTML='<div class="report"><h2>补漏完成：'+ok+' / '+total+'</h2>'+
+    '<div class="advice">'+esc(msg)+'</div>'+
+    '<div style="margin-top:18px"><button class="btn" id="drill-again">再练一组</button>'+
+    '<button class="btn ghost" id="drill-back">回到扫描</button></div></div>';
+  $("drill-again").onclick=function(){ startDrill(drill.mod); };
+  $("drill-back").onclick=function(){ showView("scan"); };
+}
 
 /* ---------- 自检 ---------- */
 function selftest(){
@@ -833,6 +971,13 @@ if(/[?&]dx=/.test(location.search)){
 if(/[?&]scan=1/.test(location.search)){ showView("scan"); startScan(); }
 if(/^#r=/.test(location.hash)){
   showShared(decodeURIComponent(location.hash.slice(3)));
+}
+var dm = location.search.match(/[?&]drill=([^&]+)/);
+if(dm){
+  startDrill(decodeURIComponent(dm[1]));
+  if(/[?&]go=1/.test(location.search)){
+    setTimeout(function(){ var b=$("drill-start"); if(b) b.click(); },150);
+  }
 }
 })();
 </script>
