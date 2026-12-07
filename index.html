@@ -37,6 +37,9 @@
   .row:hover{border-color:var(--accent)}
   .more{text-align:center;padding:14px;color:var(--accent);font-size:14px;cursor:pointer;
     border:1px dashed var(--line);border-radius:10px;margin-top:4px}
+  .sharebox{margin-top:16px}
+  .sharebox input{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;
+    font-size:12.5px;margin-top:6px;color:var(--muted);font-family:inherit}
   .row .nm{font-size:15.5px;flex:1;min-width:0}
   .row .nm small{display:block;color:var(--muted);font-size:12px;font-weight:400;
     white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
@@ -109,7 +112,7 @@
   <nav class="tabs">
     <button class="tab on" data-view="map">看地图</button>
     <button class="tab" data-view="dx">做诊断</button>
-    <button class="tab" data-view="scan">高三扫描</button>
+    <button class="tab" data-view="scan">张文涛的数学</button>
   </nav>
 </header>
 
@@ -153,7 +156,7 @@
 <!-- ============ 高三扫描 ============ -->
 <section id="view-scan" hidden>
   <div id="scan-intro">
-    <p class="lead">8 道题，覆盖 8 个「必拿分」模块，大概 15 分钟。</p>
+    <p class="lead">张文涛，8 道题，覆盖 8 个「必拿分」模块，大概 15 分钟。</p>
     <p class="lead" style="font-size:13.5px;color:#6b7280">中途不给答案，当小测做。</p>
     <div style="margin:14px 0 6px">
       <div class="k">选一个难度档</div>
@@ -211,8 +214,10 @@ for (var j=0;j<D.length;j++){
 }
 
 var byTopic = Object.create(null);
+var byQ = Object.create(null);
 for (var k=0;k<Q.length;k++){
   var qq=Q[k];
+  byQ[qq.i]=qq;
   if(qq.k==="self") continue;
   (byTopic[qq.t] || (byTopic[qq.t]=[])).push(qq);
 }
@@ -670,7 +675,7 @@ function copyText(t){
 }
 function copyScanResult(){
   var right=scan.res.filter(function(r){return r.ok;}).length;
-  var lines=["【数学扫描】"+right+"/"+scan.res.length];
+  var lines=["【张文涛·数学扫描】"+right+"/"+scan.res.length];
   scan.res.forEach(function(r){
     lines.push((r.ok?"[会] ":"[错] ")+r.short+" · "+r.t.n+(r.ok?"":"  正确答案："+r.q.a));
   });
@@ -681,6 +686,66 @@ function copyScanResult(){
   b.textContent="已复制 ✓";
   setTimeout(function(){ b.textContent=old; },1500);
 }
+function moduleLabel(t){
+  for(var i=0;i<SCAN.length;i++){ if(SCAN[i].mod===t.mod) return SCAN[i].short; }
+  var m=t.mod||t.n||"";
+  var parts=m.split(/\s+/);
+  return parts[parts.length-1]||m;
+}
+function uniqShort(list){
+  var seen=Object.create(null), out=[];
+  for(var i=0;i<list.length;i++){ if(!seen[list[i]]){ seen[list[i]]=1; out.push(list[i]); } }
+  return out;
+}
+function shareScanResult(){
+  var payload=scan.res.map(function(r){ return r.q.i + (r.ok?"-1":"-0"); }).join(".");
+  var url=location.origin + location.pathname + "#r=" + payload;
+  copyText(url);
+  var box=$("scan-sharebox");
+  if(!box){
+    box=document.createElement("div");
+    box.id="scan-sharebox";
+    box.className="sharebox";
+    $("scan-report").querySelector(".report").appendChild(box);
+  }
+  box.innerHTML='<div class="k">已复制。把这个链接发微信给家长，他点开就是同一份报告</div>'+
+    '<input id="scan-shareinput" type="text" readonly value="'+esc(url)+'">';
+  var inp=$("scan-shareinput");
+  inp.onclick=function(){ inp.select(); };
+}
+function showShared(payload){
+  var parts=payload.split("."), rows=[];
+  for(var i=0;i<parts.length;i++){
+    var m=parts[i].match(/^(.+)-([01])$/);
+    if(!m) continue;
+    var q=byQ[m[1]]; if(!q) continue;
+    var t=byId[q.t]||{};
+    rows.push({short:moduleLabel(t), t:t, q:q, ok:(m[2]==="1")});
+  }
+  if(!rows.length) return;
+  showView("scan");
+  $("scan-intro").hidden=true; $("scan-run").hidden=true;
+  var rep=$("scan-report"); rep.hidden=false;
+  var right=rows.filter(function(r){return r.ok;}).length;
+  var wrong=rows.filter(function(r){return !r.ok;});
+  var rowsHtml=rows.map(function(r){
+    return '<div class="witem"><span class="d" style="color:'+(r.ok?"#0f766e":"#b91c1c")+
+      '">'+(r.ok?"✓ 对":"✗ 错")+'</span><span class="n">'+esc(r.short)+
+      ' <span class="g">'+esc(r.t.n||"")+'</span>'+
+      (r.ok?'':'<small style="display:block;color:#b91c1c;font-size:12px">正确答案：'+esc(r.q.a)+
+        (r.q.e?('　'+esc(r.q.e)):'')+'</small>')+
+      '</span></div>';
+  }).join("");
+  var advice=wrong.length
+    ? '<div class="advice">这次先补这几个：'+uniqShort(wrong.map(function(r){return r.short;})).map(function(s){return '<b>'+esc(s)+'</b>';}).join("、")+
+      '。让他在「张文涛的数学」里再扫一次，专挑这几块看是不是反复出错。</div>'
+    : '<div class="advice">8 个基础模块全对。失分多半在计算和审题，不在知识点。</div>';
+  rep.innerHTML='<div class="report"><h2>张文涛的数学扫描：'+right+' / '+rows.length+'</h2>'+
+    '<p class="lead">这是分享过来的结果（只读）：</p>'+rowsHtml+advice+
+    '<div style="margin-top:18px"><button class="btn ghost" id="scan-map2">去看地图</button></div></div>';
+  $("scan-map2").onclick=function(){ showView("map"); };
+}
+
 function finishScan(){
   $("scan-run").hidden=true;
   var rep=$("scan-report"); rep.hidden=false;
@@ -701,9 +766,11 @@ function finishScan(){
     '<p class="lead">按模块看：</p>'+rows+advice+
     '<div style="margin-top:18px"><button class="btn" id="scan-again">再扫一次</button>'+
     '<button class="btn ghost" id="scan-copy">复制结果</button>'+
+    '<button class="btn ghost" id="scan-share">分享结果</button>'+
     '<button class="btn ghost" id="scan-map">回到地图</button></div></div>';
   $("scan-again").onclick=function(){ startScan(); };
   $("scan-copy").onclick=function(){ copyScanResult(); };
+  $("scan-share").onclick=function(){ shareScanResult(); };
   $("scan-map").onclick=function(){ showView("map"); };
   if(wrong.length){
     var box=document.createElement("div");
@@ -764,6 +831,9 @@ if(/[?&]dx=/.test(location.search)){
   if(m&&byId[m[1]]) beginDx(m[1]);
 }
 if(/[?&]scan=1/.test(location.search)){ showView("scan"); startScan(); }
+if(/^#r=/.test(location.hash)){
+  showShared(decodeURIComponent(location.hash.slice(3)));
+}
 })();
 </script>
 </body>
